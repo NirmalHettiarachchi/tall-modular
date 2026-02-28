@@ -5,6 +5,27 @@ import os
 import random
 import pickle
 
+
+def _load_pickle(path):
+    with open(path, "rb") as f:
+        raw = f.read()
+
+    payloads = [raw]
+    if b"\r\n" in raw:
+        payloads.append(raw.replace(b"\r\n", b"\n"))
+
+    for data in payloads:
+        try:
+            return pickle.loads(data)
+        except (UnicodeDecodeError, TypeError, pickle.UnpicklingError):
+            try:
+                return pickle.loads(data, encoding="latin1")
+            except (UnicodeDecodeError, TypeError, pickle.UnpicklingError):
+                continue
+
+    raise pickle.UnpicklingError("Failed to load pickle: {}".format(path))
+
+
 '''
 calculate temporal intersection over union
 '''
@@ -31,9 +52,9 @@ class TrainingDataSet(object):
         self.batch_size = batch_size
         self.context_num = 1
         self.context_size = 128
-        print "Reading training data list from "+it_path
-        cs = pickle.load(open(it_path))
-        movie_length_info = pickle.load(open("./video_allframes_info.pkl"))
+        print("Reading training data list from "+it_path)
+        cs = _load_pickle(it_path)
+        movie_length_info = _load_pickle("./video_allframes_info.pkl")
         self.clip_sentence_pairs = []
         for l in cs:
             clip_name = l[0]
@@ -56,7 +77,7 @@ class TrainingDataSet(object):
         self.sent_vec_dim = 4800
         self.num_samples = len(self.clip_sentence_pairs)
         self.sliding_clip_path = sliding_dir
-        print str(len(self.clip_sentence_pairs))+" clip-sentence pairs are readed"
+        print(str(len(self.clip_sentence_pairs))+" clip-sentence pairs are readed")
         
         # read sliding windows, and match them with the groundtruths to make training samples
         sliding_clips_tmp = os.listdir(self.sliding_clip_path)
@@ -81,7 +102,7 @@ class TrainingDataSet(object):
                                 end_offset = o_end-end
                                 self.clip_sentence_pairs_iou.append((clip_sentence[0], clip_sentence[1], clip_name, start_offset, end_offset))
         self.num_samples_iou = len(self.clip_sentence_pairs_iou)
-        print str(len(self.clip_sentence_pairs_iou))+" iou clip-sentence pairs are readed"
+        print(str(len(self.clip_sentence_pairs_iou))+" iou clip-sentence pairs are readed")
        
     
     '''
@@ -122,7 +143,7 @@ class TrainingDataSet(object):
     '''
     def next_batch(self):
         
-        random_batch_index = random.sample(range(self.num_samples), self.batch_size)
+        random_batch_index = random.sample(list(range(self.num_samples)), self.batch_size)
         image_batch = np.zeros([self.batch_size, self.visual_feature_dim])
         sentence_batch = np.zeros([self.batch_size, self.sent_vec_dim])
         offset_batch = np.zeros([self.batch_size, 2], dtype=np.float32) # this one is actually useless
@@ -140,7 +161,7 @@ class TrainingDataSet(object):
 
                 index+=1
             else:
-                r = random.choice(range(self.num_samples))
+                r = random.choice(list(range(self.num_samples)))
                 random_batch_index[index] = r
                 continue 
                       
@@ -151,7 +172,7 @@ class TrainingDataSet(object):
     '''
     def next_batch_iou(self):
 
-        random_batch_index = random.sample(range(self.num_samples_iou), self.batch_size)
+        random_batch_index = random.sample(list(range(self.num_samples_iou)), self.batch_size)
         image_batch = np.zeros([self.batch_size, self.visual_feature_dim])
         sentence_batch = np.zeros([self.batch_size, self.sent_vec_dim])
         offset_batch = np.zeros([self.batch_size, 2], dtype=np.float32)
@@ -174,7 +195,7 @@ class TrainingDataSet(object):
                 offset_batch[index,1] = l_offset
                 index+=1
             else:
-                r = random.choice(range(self.num_samples_iou))
+                r = random.choice(list(range(self.num_samples_iou)))
                 random_batch_index[index] = r
                 continue
        
@@ -188,16 +209,16 @@ class TestingDataSet(object):
         #self.epochs_completed = 0
         self.batch_size = batch_size
         self.image_dir = img_dir
-        print "Reading testing data list from "+csv_path
+        print("Reading testing data list from "+csv_path)
         self.semantic_size = 4800
-        csv = pickle.load(open(csv_path))
+        csv = _load_pickle(csv_path)
         self.clip_sentence_pairs = []
         for l in csv:
             clip_name = l[0]
             sent_vecs = l[1]
             for sent_vec in sent_vecs:
                 self.clip_sentence_pairs.append((clip_name, sent_vec))
-        print str(len(self.clip_sentence_pairs))+" pairs are readed"
+        print(str(len(self.clip_sentence_pairs))+" pairs are readed")
         movie_names_set = set()
         self.movie_clip_names = {}
         for k in range(len(self.clip_sentence_pairs)):
@@ -212,7 +233,7 @@ class TestingDataSet(object):
         self.clip_num_per_movie_max = 0
         for movie_name in self.movie_clip_names:
             if len(self.movie_clip_names[movie_name])>self.clip_num_per_movie_max: self.clip_num_per_movie_max = len(self.movie_clip_names[movie_name])
-        print "Max number of clips in a movie is "+str(self.clip_num_per_movie_max)
+        print("Max number of clips in a movie is "+str(self.clip_num_per_movie_max))
         
         self.sliding_clip_path = img_dir
         sliding_clips_tmp = os.listdir(self.sliding_clip_path)
@@ -223,14 +244,14 @@ class TestingDataSet(object):
                 if movie_name in self.movie_clip_names:
                     self.sliding_clip_names.append(clip_name.split(".")[0]+"."+clip_name.split(".")[1])
         self.num_samples = len(self.clip_sentence_pairs)
-        print "sliding clips number: "+str(len(self.sliding_clip_names))
+        print("sliding clips number: "+str(len(self.sliding_clip_names)))
         assert self.batch_size <= self.num_samples
         
 
     def get_clip_sample(self, sample_num, movie_name, clip_name):
         length=len(os.listdir(self.image_dir+movie_name+"/"+clip_name))
         sample_step=1.0*length/sample_num
-        sample_pos=np.floor(sample_step*np.array(range(sample_num)))
+        sample_pos=np.floor(sample_step*np.array(list(range(sample_num))))
         sample_pos_str=[]
         img_names=os.listdir(self.image_dir+movie_name+"/"+clip_name)
         # sort is very important! to get a correct sequence order

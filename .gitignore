@@ -1,0 +1,33 @@
+# Python virtual environments
+.venv/
+venv/
+ENV/
+
+# Python cache and build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Editor and temporary files
+*.bak
+*.tmp
+*.swp
+*.swo
+
+# Logs and generated outputs
+*.log
+ctrl_test_results.txt
+events.out.tfevents.*
+
+# Local data/artifacts (large files)
+downloads/
+exp_data/TACoS/
+*.rar
+*.zip
+*.7z
+*.tar
+*.tar.gz

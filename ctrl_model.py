@@ -1,11 +1,13 @@
 import numpy as np
-import tensorflow as tf
+import tensorflow.compat.v1 as tf
 from tensorflow.python.framework import dtypes
 
 from util.cnn import fc_layer as fc
 import vs_multilayer 
 from dataset import TestingDataSet
 from dataset import TrainingDataSet
+
+tf.disable_v2_behavior()
 
 
 class CTRL_Model(object):
@@ -56,12 +58,12 @@ class CTRL_Model(object):
         vv_feature = tf.reshape(tf.tile(visual_feat, [batch_size, 1]),
             [batch_size, batch_size, self.semantic_size])
         ss_feature = tf.reshape(tf.tile(sentence_embed,[1, batch_size]),[batch_size, batch_size, self.semantic_size])
-        concat_feature = tf.reshape(tf.concat(2,[vv_feature, ss_feature]),[batch_size, batch_size, self.semantic_size+self.semantic_size])
-        print concat_feature.get_shape().as_list()
-        mul_feature = tf.mul(vv_feature, ss_feature) 
+        concat_feature = tf.reshape(tf.concat([vv_feature, ss_feature], axis=2),[batch_size, batch_size, self.semantic_size+self.semantic_size])
+        print(concat_feature.get_shape().as_list())
+        mul_feature = tf.multiply(vv_feature, ss_feature)
         add_feature = tf.add(vv_feature, ss_feature)
         
-        comb_feature = tf.reshape(tf.concat(2, [mul_feature, add_feature, concat_feature]),[1, batch_size, batch_size, self.semantic_size*4])
+        comb_feature = tf.reshape(tf.concat([mul_feature, add_feature, concat_feature], axis=2),[1, batch_size, batch_size, self.semantic_size*4])
         return comb_feature
     
     '''
@@ -70,21 +72,21 @@ class CTRL_Model(object):
     def visual_semantic_infer(self, visual_feature_train, sentence_embed_train, visual_feature_test, sentence_embed_test):
         name="CTRL_Model"
         with tf.variable_scope(name):
-            print "Building training network...............................\n"     
+            print("Building training network...............................\n")     
             transformed_clip_train = fc('v2s_lt', visual_feature_train, output_dim=self.semantic_size) 
-            transformed_clip_train_norm = tf.nn.l2_normalize(transformed_clip_train, dim=1)
+            transformed_clip_train_norm = tf.nn.l2_normalize(transformed_clip_train, axis=1)
             transformed_sentence_train = fc('s2s_lt', sentence_embed_train, output_dim=self.semantic_size)
-            transformed_sentence_train_norm = tf.nn.l2_normalize(transformed_sentence_train, dim=1)  
+            transformed_sentence_train_norm = tf.nn.l2_normalize(transformed_sentence_train, axis=1)
             cross_modal_vec_train = self.cross_modal_comb(transformed_clip_train_norm, transformed_sentence_train_norm, self.batch_size)
             sim_score_mat_train = vs_multilayer.vs_multilayer(cross_modal_vec_train, "vs_multilayer_lt", middle_layer_dim=1000)
             sim_score_mat_train = tf.reshape(sim_score_mat_train,[self.batch_size, self.batch_size, 3])
 
             tf.get_variable_scope().reuse_variables()
-            print "Building test network...............................\n" 
+            print("Building test network...............................\n") 
             transformed_clip_test = fc('v2s_lt', visual_feature_test, output_dim=self.semantic_size)
-            transformed_clip_test_norm = tf.nn.l2_normalize(transformed_clip_test, dim=1)
+            transformed_clip_test_norm = tf.nn.l2_normalize(transformed_clip_test, axis=1)
             transformed_sentence_test = fc('s2s_lt', sentence_embed_test, output_dim=self.semantic_size)
-            transformed_sentence_test_norm = tf.nn.l2_normalize(transformed_sentence_test, dim=1)
+            transformed_sentence_test_norm = tf.nn.l2_normalize(transformed_sentence_test, axis=1)
             cross_modal_vec_test = self.cross_modal_comb(transformed_clip_test_norm, transformed_sentence_test_norm, self.test_batch_size)
             sim_score_mat_test = vs_multilayer.vs_multilayer(cross_modal_vec_test, "vs_multilayer_lt", reuse=True, middle_layer_dim=1000)
             sim_score_mat_test = tf.reshape(sim_score_mat_test, [3])
@@ -96,12 +98,12 @@ class CTRL_Model(object):
     '''
     def compute_loss_reg(self, sim_reg_mat, offset_label):
 
-        sim_score_mat, p_reg_mat, l_reg_mat = tf.split(2, 3, sim_reg_mat)
+        sim_score_mat, p_reg_mat, l_reg_mat = tf.split(sim_reg_mat, 3, axis=2)
         sim_score_mat = tf.reshape(sim_score_mat, [self.batch_size, self.batch_size])
         l_reg_mat = tf.reshape(l_reg_mat, [self.batch_size, self.batch_size])
         p_reg_mat = tf.reshape(p_reg_mat, [self.batch_size, self.batch_size])
         # unit matrix with -2
-        I_2 = tf.diag(tf.constant(-2.0, shape=[self.batch_size]))
+        I_2 = tf.linalg.diag(tf.constant(-2.0, shape=[self.batch_size]))
         all1 = tf.constant(1.0, shape=[self.batch_size, self.batch_size])
         #               | -1  1   1...   |
 
@@ -110,20 +112,20 @@ class CTRL_Model(object):
         #               | 1   1  -1 ...  |
         mask_mat = tf.add(I_2, all1)
         # loss cls, not considering iou
-        I = tf.diag(tf.constant(1.0, shape=[self.batch_size]))
-        I_half = tf.diag(tf.constant(0.5, shape=[self.batch_size]))
+        I = tf.linalg.diag(tf.constant(1.0, shape=[self.batch_size]))
+        I_half = tf.linalg.diag(tf.constant(0.5, shape=[self.batch_size]))
         batch_para_mat = tf.constant(self.alpha, shape=[self.batch_size, self.batch_size])
         para_mat = tf.add(I,batch_para_mat)
-        loss_mat = tf.log(tf.add(all1, tf.exp(tf.mul(mask_mat, sim_score_mat))))
-        loss_mat = tf.mul(loss_mat, para_mat)
+        loss_mat = tf.math.log(tf.add(all1, tf.exp(tf.multiply(mask_mat, sim_score_mat))))
+        loss_mat = tf.multiply(loss_mat, para_mat)
         loss_align = tf.reduce_mean(loss_mat)
         # regression loss
-        l_reg_diag = tf.matmul(tf.mul(l_reg_mat, I), tf.constant(1.0, shape=[self.batch_size, 1]))
-        p_reg_diag = tf.matmul(tf.mul(p_reg_mat, I), tf.constant(1.0, shape=[self.batch_size, 1]))
-        offset_pred = tf.concat(1, (p_reg_diag, l_reg_diag))
-        loss_reg = tf.reduce_mean(tf.abs(tf.sub(offset_pred, offset_label)))
+        l_reg_diag = tf.matmul(tf.multiply(l_reg_mat, I), tf.constant(1.0, shape=[self.batch_size, 1]))
+        p_reg_diag = tf.matmul(tf.multiply(p_reg_mat, I), tf.constant(1.0, shape=[self.batch_size, 1]))
+        offset_pred = tf.concat((p_reg_diag, l_reg_diag), axis=1)
+        loss_reg = tf.reduce_mean(tf.abs(tf.subtract(offset_pred, offset_label)))
 
-        loss=tf.add(tf.mul(self.lambda_regression, loss_reg), loss_align)
+        loss=tf.add(tf.multiply(self.lambda_regression, loss_reg), loss_align)
         return loss, offset_pred, loss_reg
 
 
@@ -147,9 +149,9 @@ class CTRL_Model(object):
                 if name in v.name: v_dict[name].append(v)
 
         for name in name_list:
-            print "Variables of <"+name+">"
+            print("Variables of <"+name+">")
             for v in v_dict[name]:
-                print "    "+v.name
+                print("    "+v.name)
         return v_dict
 
     def training(self, loss):

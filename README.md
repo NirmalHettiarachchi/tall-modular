@@ -2,6 +2,9 @@
 
 This is the repository for our ICCV 2017 paper [_TALL: Temporal Activity Localization via Language Query_](https://arxiv.org/abs/1705.02101).
 
+### Setup Note (2026)
+Some original Google Drive links below are no longer accessible. Use `SETUP.md` for a full, tested setup path (including data fallback and runtime data generation).
+
 ### Visual Features on TACoS
 Download the C3D features for [training set](https://drive.google.com/file/d/1zQp0aYGFCm8PqqHOh4UtXfy2U3pJMBeu/view?usp=sharing)  and [test set](https://drive.google.com/file/d/1zC-UrspRf42Qiu5prQw4fQrbgLQfJN-P/view?usp=sharing) of TACoS dataset. Modify the path to feature folders in main.py
 
